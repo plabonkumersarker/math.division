@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Long Division Visualizer</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f0f2f7;
+    --card: #ffffff;
+    --navy: #0d2b4e;
+    --purple: #7c3aed;
+    --green: #16a34a;
+    --magenta: #c026d3;
+    --red: #dc2626;
+    --blue: #2563eb;
+    --gray: #64748b;
+    --border: #e2e8f0;
+    --step-bg: #f8faff;
+    --ch: 1ch; /* one monospace character width */
+  }
+
+  body {
+    font-family: 'Nunito', sans-serif;
+    background: var(--bg);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 32px 16px 60px;
+    color: var(--navy);
+  }
+
+  header { text-align: center; margin-bottom: 32px; }
+  header h1 { font-size: clamp(1.5rem, 4vw, 2.2rem); font-weight: 900; letter-spacing: -0.5px; }
+  header p { margin-top: 6px; color: var(--gray); font-size: 0.97rem; font-weight: 600; }
+
+  /* ── Input Card ── */
+  .input-card {
+    background: var(--card);
+    border-radius: 20px;
+    padding: 28px 32px;
+    width: 100%; max-width: 520px;
+    box-shadow: 0 4px 24px rgba(13,43,78,0.09);
+    margin-bottom: 36px;
+  }
+
+  .input-row { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+
+  .field { flex: 1; min-width: 110px; display: flex; flex-direction: column; gap: 7px; }
+  .field label { font-size: 0.8rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; }
+  .field label.lbl-dividend { color: var(--green); }
+  .field label.lbl-divisor  { color: var(--magenta); }
+
+  .field input {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 1.45rem; font-weight: 800; color: var(--navy);
+    border: 2.5px solid var(--border); border-radius: 12px;
+    padding: 10px 13px; width: 100%; outline: none;
+    transition: border-color 0.2s; background: var(--step-bg);
+  }
+  .field input:focus { border-color: var(--blue); }
+
+  /* Mode toggle */
+  .mode-row {
+    display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap;
+  }
+  .mode-btn {
+    flex: 1; min-width: 120px;
+    padding: 11px 10px;
+    font-family: 'Nunito', sans-serif; font-size: 0.9rem; font-weight: 800;
+    border-radius: 12px; border: 2.5px solid var(--border);
+    cursor: pointer; transition: all 0.18s;
+    background: var(--step-bg); color: var(--gray);
+    text-align: center;
+  }
+  .mode-btn.active {
+    background: var(--navy); color: #fff; border-color: var(--navy);
+  }
+  .mode-btn:hover:not(.active) { border-color: var(--navy); color: var(--navy); }
+
+  .btn-divide {
+    width: 100%; margin-top: 16px;
+    background: var(--navy); color: #fff;
+    font-family: 'Nunito', sans-serif; font-size: 1.05rem; font-weight: 800;
+    border: none; border-radius: 12px; padding: 14px;
+    cursor: pointer; transition: background 0.18s, transform 0.1s;
+  }
+  .btn-divide:hover { background: var(--blue); }
+  .btn-divide:active { transform: scale(0.98); }
+
+  .error-msg { margin-top: 12px; color: var(--red); font-size: 0.88rem; font-weight: 700; min-height: 18px; }
+
+  /* ── Output ── */
+  .output-wrap { width: 100%; max-width: 720px; display: none; flex-direction: column; gap: 32px; }
+  .output-wrap.visible { display: flex; }
+
+  /* Legend */
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: center;
+    background: var(--card); border-radius: 14px; padding: 14px 22px;
+    box-shadow: 0 2px 12px rgba(13,43,78,0.07);
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 700; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── Division Diagram ── */
+  .division-card {
+    background: var(--card); border-radius: 20px;
+    padding: 40px 32px 40px;
+    box-shadow: 0 4px 24px rgba(13,43,78,0.09);
+    display: flex; justify-content: center; overflow-x: auto;
+  }
+
+  /*
+    The diagram is built as a pure monospace grid.
+    All numbers are rendered in a fixed-width font.
+    We use a table-like structure with absolute character widths.
+  */
+
+  .diagram-root {
+    display: inline-flex;
+    flex-direction: column;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: clamp(1.3rem, 4.5vw, 2.2rem);
+    font-weight: 800;
+    color: var(--navy);
+    line-height: 1.35;
+    position: relative;
+  }
+
+  /* Each diagram row is a flex row; cells are fixed-width */
+  .drow {
+    display: flex;
+    align-items: baseline;
+    opacity: 0;
+    transform: translateY(5px);
+    transition: opacity 0.35s, transform 0.35s;
+  }
+  .drow.show { opacity: 1; transform: none; }
+  .drow.instant { opacity: 1; transform: none; transition: none; }
+
+  /* A cell occupies N character-widths */
+  .cell {
+    display: inline-block;
+    text-align: right; /* right-align numbers in their cells */
+    white-space: pre;
+  }
+
+  /* Divider line below a row — rendered as border-bottom on a wrapper */
+  .drow.has-line {
+    border-bottom: 3.5px solid var(--navy);
+    padding-bottom: 2px;
+    margin-bottom: 2px;
+  }
+
+  /* Colors */
+  .c-purple { color: var(--purple); }
+  .c-green  { color: var(--green); }
+  .c-magenta{ color: var(--magenta); }
+  .c-red    { color: var(--red); }
+  .c-blue   { color: var(--blue); }
+  .c-sub    { color: #1e40af; } /* subtract row in blue */
+
+  /* Label tags */
+  .label-tag {
+    font-family: 'Nunito', sans-serif;
+    font-size: 0.72rem; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 0.08em;
+    padding: 2px 8px; border-radius: 999px;
+    white-space: nowrap;
+    align-self: center;
+    margin-left: 10px;
+  }
+  .lt-purple   { background:#ede9fe; color:var(--purple); }
+  .lt-green    { background:#dcfce7; color:var(--green); }
+  .lt-magenta  { background:#fae8ff; color:var(--magenta); }
+  .lt-red      { background:#fee2e2; color:var(--red); }
+  .lt-decimal  { background:#dbeafe; color:var(--blue); }
+
+  /* The bracket: left border + top border of the dividend cell */
+  .bracket-left {
+    border-right: 4px solid var(--navy);
+    padding-right: 6px;
+    display: flex; align-items: flex-start;
+  }
+  .bracket-top-wrap {
+    border-top: 4px solid var(--navy);
+    padding-top: 4px;
+  }
+
+  /* Decimal point row */
+  .decimal-dot-row {
+    display: flex; align-items: baseline;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: clamp(1.3rem, 4.5vw, 2.2rem);
+    font-weight: 800;
+  }
+
+  /* ── Explanation panel ── */
+  .steps-panel {
+    background: var(--card); border-radius: 20px;
+    padding: 26px 26px;
+    box-shadow: 0 4px 24px rgba(13,43,78,0.09);
+  }
+  .steps-panel h2 { font-size: 1.05rem; font-weight: 900; margin-bottom: 18px; }
+
+  .step-explain {
+    display: flex; gap: 13px; align-items: flex-start;
+    padding: 13px 15px; border-radius: 12px;
+    margin-bottom: 9px;
+    background: var(--step-bg); border: 1.5px solid var(--border);
+    opacity: 0; transform: translateX(-5px);
+    transition: opacity 0.35s, transform 0.35s;
+  }
+  .step-explain.show { opacity: 1; transform: none; }
+
+  .step-num {
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--navy); color: #fff;
+    font-size: 0.78rem; font-weight: 900;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0; margin-top: 1px;
+  }
+  .step-text { font-size: 0.9rem; font-weight: 600; color: var(--navy); line-height: 1.6; }
+  .step-text strong { font-weight: 900; }
+  .hl-p { color: var(--purple); font-weight: 900; }
+  .hl-g { color: var(--green);  font-weight: 900; }
+  .hl-r { color: var(--red);    font-weight: 900; }
+  .hl-b { color: var(--blue);   font-weight: 900; }
+
+  /* Result summary */
+  .result-summary {
+    background: var(--navy); border-radius: 16px;
+    padding: 18px 22px;
+    display: flex; flex-wrap: wrap; gap: 14px; justify-content: center;
+    margin-top: 8px;
+    opacity: 0; transition: opacity 0.5s;
+  }
+  .result-summary.show { opacity: 1; }
+
+  .result-pill { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .result-pill .pl { font-size: 0.68rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.09em; color: rgba(255,255,255,0.55); }
+  .result-pill .pv { font-family: 'JetBrains Mono', monospace; font-size: 1.4rem; font-weight: 800; color: #fff; }
+  .result-pill.qp .pv { color: #c4b5fd; }
+  .result-pill.rp .pv { color: #fca5a5; }
+  .result-pill.dp .pv { color: #93c5fd; }
+  .formula-line { width: 100%; text-align: center; font-size: 0.8rem; font-weight: 700; color: rgba(255,255,255,0.5); font-family: 'JetBrains Mono', monospace; }
+
+  @media (max-width: 480px) {
+    .input-card { padding: 20px 16px; }
+    .division-card { padding: 24px 10px; }
+    .steps-panel { padding: 18px 14px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📐 Long Division Visualizer</h1>
+  <p>Step-by-step · just like your textbook</p>
+</header>
+
+<div class="input-card">
+  <div class="input-row">
+    <div class="field">
+      <label class="lbl-dividend" for="inp-dividend">Dividend</label>
+      <input type="number" id="inp-dividend" placeholder="e.g. 452" min="0">
+    </div>
+    <div class="field">
+      <label class="lbl-divisor" for="inp-divisor">Divisor</label>
+      <input type="number" id="inp-divisor" placeholder="e.g. 4" min="1">
+    </div>
+  </div>
+
+  <div class="mode-row">
+    <button class="mode-btn active" id="btn-remainder" onclick="setMode('remainder')">
+      🔢 Remainder Answer
+    </button>
+    <button class="mode-btn" id="btn-decimal" onclick="setMode('decimal')">
+      🔣 Decimal Answer
+    </button>
+  </div>
+  <div id="decimal-places-row" style="display:none; margin-top:14px;">
+    <div class="field">
+      <label style="color:var(--blue);" for="inp-decplaces">Decimal places</label>
+      <input type="number" id="inp-decplaces" value="2" min="1" max="10" style="max-width:120px;">
+    </div>
+  </div>
+
+  <button class="btn-divide" onclick="calculate()">Divide ÷</button>
+  <div class="error-msg" id="error-msg"></div>
+</div>
+
+<div class="output-wrap" id="output">
+  <div class="legend">
+    <div class="legend-item"><div class="dot" style="background:#7c3aed"></div><span style="color:#7c3aed">Quotient</span></div>
+    <div class="legend-item"><div class="dot" style="background:#c026d3"></div><span style="color:#c026d3">Divisor</span></div>
+    <div class="legend-item"><div class="dot" style="background:#16a34a"></div><span style="color:#16a34a">Dividend</span></div>
+    <div class="legend-item"><div class="dot" style="background:#dc2626"></div><span style="color:#dc2626">Remainder</span></div>
+  </div>
+
+  <div class="division-card">
+    <div id="diagram"></div>
+  </div>
+
+  <div class="steps-panel">
+    <h2>📋 Step-by-Step Explanation</h2>
+    <div id="explain-list"></div>
+    <div class="result-summary" id="result-summary"></div>
+  </div>
+</div>
+
+<script>
+// ── State ──
+let mode = 'remainder';
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('btn-remainder').classList.toggle('active', m === 'remainder');
+  document.getElementById('btn-decimal').classList.toggle('active', m === 'decimal');
+  document.getElementById('decimal-places-row').style.display = m === 'decimal' ? 'block' : 'none';
+}
+
+// ── Compute long division steps ──
+// Returns array of step objects
+function computeSteps(dividend, divisor, decimalPlaces, isDecimal) {
+  // Work with digit strings
+  // For decimal mode: after the integer part is exhausted, keep dividing with appended zeros
+  const dividendStr = String(dividend);
+  const steps = [];
+  let current = 0;
+  let quotientDigits = [];
+  let decimalPos = -1; // index in quotientDigits where decimal point goes (after integer part)
+
+  const intDigits = dividendStr.split('').map(Number);
+  const allDigits = [...intDigits];
+
+  if (isDecimal) {
+    // Add zeros for decimal places
+    for (let i = 0; i < decimalPlaces; i++) allDigits.push(0);
+    decimalPos = intDigits.length; // decimal point goes after integer digits
+  }
+
+  for (let i = 0; i < allDigits.length; i++) {
+    current = current * 10 + allDigits[i];
+    const q = Math.floor(current / divisor);
+    const sub = q * divisor;
+    const rem = current - sub;
+
+    steps.push({
+      digit: allDigits[i],        // digit brought down
+      working: current,           // number we're dividing into
+      quotientDigit: q,
+      subtract: sub,
+      remainder: rem,
+      isFirst: i === 0,
+      isDecimalBoundary: isDecimal && i === decimalPos - 1, // last integer step
+      isDecimalStep: isDecimal && i >= decimalPos,
+    });
+
+    quotientDigits.push(q);
+    current = rem;
+  }
+
+  return { steps, quotientDigits, finalRemainder: current, decimalPos };
+}
+
+// ── Render ──
+function animIn(el, delay) {
+  setTimeout(() => el.classList.add('show'), delay);
+}
+
+function calculate() {
+  const errEl = document.getElementById('error-msg');
+  errEl.textContent = '';
+
+  const dividend = parseInt(document.getElementById('inp-dividend').value, 10);
+  const divisor  = parseInt(document.getElementById('inp-divisor').value, 10);
+  const decimalPlaces = parseInt(document.getElementById('inp-decplaces').value, 10) || 2;
+
+  if (isNaN(dividend) || isNaN(divisor)) { errEl.textContent = '⚠️ Please enter both Dividend and Divisor.'; return; }
+  if (divisor <= 0) { errEl.textContent = '⚠️ Divisor must be a positive number.'; return; }
+  if (dividend < 0) { errEl.textContent = '⚠️ Dividend must be non-negative.'; return; }
+  if (dividend > 99999999) { errEl.textContent = '⚠️ Dividend too large (max 8 digits).'; return; }
+
+  const isDecimal = mode === 'decimal';
+  const { steps, quotientDigits, finalRemainder, decimalPos } = computeSteps(dividend, divisor, decimalPlaces, isDecimal);
+
+  renderDiagram(dividend, divisor, steps, quotientDigits, finalRemainder, decimalPos, isDecimal, decimalPlaces);
+  renderExplanation(steps, divisor, quotientDigits, finalRemainder, decimalPos, isDecimal, dividend);
+
+  document.getElementById('output').classList.add('visible');
+  document.getElementById('output').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+// ── Build the visual diagram ──
+// The diagram is a column of rows, each row is text aligned to a fixed-width grid.
+// 
+// Layout (matching the image exactly):
+//
+//   [QUOTIENT]                        ← above bracket, right-aligned to dividend width
+//   [DIVISOR] | [DIVIDEND]            ← bracket row
+//              [SUBTRACT_1]           ← right-aligned to working-number width
+//              ─────────────
+//              [WORKING_2]            ← remainder from above + next digit brought down
+//              [SUBTRACT_2]
+//              ─────────────
+//              ...
+//              [REMAINDER]            ← final remainder (red)
+//
+// The key insight: each working number and its subtract are right-aligned
+// within a column whose width = number of digits of the working number.
+// The column shifts right as more digits are brought down.
+
+function renderDiagram(dividend, divisor, steps, quotientDigits, finalRemainder, decimalPos, isDecimal, decimalPlaces) {
+  const diagram = document.getElementById('diagram');
+  diagram.innerHTML = '';
+
+  const divStr = String(divisor);
+  const dvdStr = String(dividend);
+
+  // Build quotient string with decimal point if needed
+  let quotientStr = '';
+  if (isDecimal) {
+    const intPart = quotientDigits.slice(0, decimalPos).join('');
+    const decPart = quotientDigits.slice(decimalPos).join('');
+    quotientStr = (intPart || '0') + '.' + decPart;
+  } else {
+    // Remove leading zeros from quotient
+    quotientStr = quotientDigits.join('').replace(/^0+/, '') || '0';
+  }
+
+  // We'll build the diagram as an HTML table-like structure
+  // using a container with monospace font, building rows with spans
+
+  // The dividend occupies columns 0..dvdStr.length-1 (for decimal mode, same integer part)
+  // For decimal mode we show a decimal point in the dividend line too if remainder ≠ 0 before decimal steps
+
+  // STEP: figure out the "offset" (left margin in chars) for each step's working number
+  // The working number at step i occupies the rightmost (i+1) positions of the dividend
+  // i.e., it starts at column (dvdStr.length - (i+1)) — but it can also be wider if remainder is large
+
+  // Actually: the working number at step i is right-aligned to column i (0-based from left of dividend)
+  // The width of each row = Math.max(len(working), len(subtract)) and it's right-aligned to col i
+
+  const rows = []; // { type, text, offset, width, color, hasLine, label }
+
+  // For each step, compute display strings and alignment
+  steps.forEach((s, i) => {
+    const workStr = String(s.working);
+    const subStr  = String(s.subtract);
+    // right edge of working number aligns to digit position i in the dividend string
+    // (for decimal steps, it aligns past the decimal point)
+    const rightEdge = i + 1; // 1-based position from left of dividend (same as dvdStr[i])
+    const w = Math.max(workStr.length, subStr.length, 1);
+    const offset = rightEdge - w; // left start col (may be negative — clamp to 0 for display)
+
+    if (!s.isFirst) {
+      // Show working number row (remainder + brought-down digit)
+      rows.push({ type: 'working', text: workStr, offset: Math.max(0, offset), width: w, rightEdge, hasLine: false, step: i });
+    }
+
+    // Subtract row
+    rows.push({ type: 'subtract', text: subStr, offset: Math.max(0, offset), width: w, rightEdge, hasLine: true, step: i });
+
+    // After last step: remainder row
+    if (i === steps.length - 1) {
+      const remStr = String(s.remainder);
+      const remW = Math.max(remStr.length, 1);
+      const remOffset = rightEdge - remW;
+      rows.push({ type: 'remainder', text: remStr, offset: Math.max(0, remOffset), width: remW, rightEdge, hasLine: true, step: i });
+    }
+  });
+
+  // Now build the DOM
+  // Total width in chars = dvdStr.length (for integer part) + (decimal? decimalPlaces + 1 for dot : 0)
+  const totalIntWidth = dvdStr.length;
+
+  // ── Quotient row ──
+  const qRow = document.createElement('div');
+  qRow.className = 'drow instant';
+  qRow.style.paddingLeft = (divStr.length + 1) + 'ch'; // shift right past divisor + gap
+  // right-align quotient to dividend width
+  const qCell = document.createElement('span');
+  qCell.className = 'cell c-purple';
+  qCell.style.width = totalIntWidth + (isDecimal ? decimalPlaces + 1 : 0) + 'ch';
+  qCell.style.textAlign = 'right';
+  qCell.textContent = quotientStr;
+  qRow.appendChild(qCell);
+
+  const qLabel = document.createElement('span');
+  qLabel.className = 'label-tag lt-purple';
+  qLabel.textContent = 'Quotient';
+  qRow.appendChild(qLabel);
+  diagram.appendChild(qRow);
+
+  // ── Bracket + dividend row ──
+  const bRow = document.createElement('div');
+  bRow.className = 'drow instant';
+  bRow.style.display = 'flex';
+  bRow.style.alignItems = 'stretch';
+
+  // Divisor block (left of bracket)
+  const divBlock = document.createElement('div');
+  divBlock.style.display = 'flex';
+  divBlock.style.flexDirection = 'column';
+  divBlock.style.alignItems = 'flex-end';
+  divBlock.style.justifyContent = 'flex-start';
+  divBlock.style.paddingRight = '6px';
+
+  const divNum = document.createElement('span');
+  divNum.className = 'c-magenta';
+  divNum.textContent = divStr;
+  divBlock.appendChild(divNum);
+
+  const divLbl = document.createElement('span');
+  divLbl.className = 'label-tag lt-magenta';
+  divLbl.style.marginTop = '4px';
+  divLbl.textContent = 'Divisor';
+  divBlock.appendChild(divLbl);
+  bRow.appendChild(divBlock);
+
+  // Bracket right side
+  const bracketSide = document.createElement('div');
+  bracketSide.style.borderLeft = '4px solid var(--navy)';
+  bracketSide.style.borderTop = '4px solid var(--navy)';
+  bracketSide.style.paddingLeft = '8px';
+  bracketSide.style.paddingTop = '4px';
+  bracketSide.style.display = 'flex';
+  bracketSide.style.flexDirection = 'column';
+
+  // Dividend line
+  const dvdLineWrap = document.createElement('div');
+  dvdLineWrap.style.display = 'flex';
+  dvdLineWrap.style.alignItems = 'baseline';
+
+  const dvdNum = document.createElement('span');
+  dvdNum.className = 'c-green';
+  dvdNum.textContent = dvdStr;
+  dvdLineWrap.appendChild(dvdNum);
+
+  const dvdLbl = document.createElement('span');
+  dvdLbl.className = 'label-tag lt-green';
+  dvdLbl.textContent = 'Dividend';
+  dvdLineWrap.appendChild(dvdLbl);
+  bracketSide.appendChild(dvdLineWrap);
+
+  // Steps container
+  const stepsContainer = document.createElement('div');
+  stepsContainer.id = 'steps-container';
+  bracketSide.appendChild(stepsContainer);
+  bRow.appendChild(bracketSide);
+  diagram.appendChild(bRow);
+
+  // ── Render each step row into stepsContainer ──
+  let delay = 200;
+  const DELAY = 400;
+  let decimalShown = false;
+
+  rows.forEach((r, ri) => {
+    // If decimal mode and this is the first decimal step's working row, insert decimal marker
+    if (isDecimal && !decimalShown && r.step >= decimalPos && r.type === 'working') {
+      decimalShown = true;
+      // insert a visual "bring down decimal" indicator line
+      const dotRow = document.createElement('div');
+      dotRow.className = 'drow';
+      dotRow.style.color = 'var(--blue)';
+      dotRow.style.fontSize = '0.8em';
+      dotRow.style.fontFamily = 'Nunito, sans-serif';
+      dotRow.style.fontWeight = '700';
+      dotRow.style.paddingLeft = r.offset + 'ch';
+      dotRow.style.marginTop = '2px';
+      dotRow.textContent = '↓ decimal point';
+      stepsContainer.appendChild(dotRow);
+      animIn(dotRow, delay);
+      delay += 80;
+    }
+
+    const rowEl = document.createElement('div');
+    rowEl.className = 'drow' + (r.hasLine && r.type !== 'remainder' ? ' has-line' : '');
+    rowEl.style.display = 'flex';
+    rowEl.style.alignItems = 'baseline';
+
+    // Left spacer to offset
+    if (r.offset > 0) {
+      const spacer = document.createElement('span');
+      spacer.style.display = 'inline-block';
+      spacer.style.width = r.offset + 'ch';
+      rowEl.appendChild(spacer);
+    }
+
+    const numSpan = document.createElement('span');
+    numSpan.style.display = 'inline-block';
+    numSpan.style.width = r.width + 'ch';
+    numSpan.style.textAlign = 'right';
+
+    if (r.type === 'subtract') {
+      numSpan.className = 'c-sub';
+      numSpan.textContent = r.text;
+    } else if (r.type === 'remainder') {
+      numSpan.className = 'c-red';
+      numSpan.textContent = r.text;
+      // Remainder label
+      const remLbl = document.createElement('span');
+      remLbl.className = 'label-tag lt-red';
+      remLbl.textContent = isDecimal ? 'Done' : 'Remainder';
+      remLbl.style.marginLeft = '10px';
+      rowEl.appendChild(numSpan);
+      rowEl.appendChild(remLbl);
+      // Underline for remainder
+      rowEl.style.borderBottom = '3.5px solid var(--navy)';
+      rowEl.style.paddingBottom = '2px';
+      stepsContainer.appendChild(rowEl);
+      animIn(rowEl, delay);
+      delay += DELAY;
+      return;
+    } else {
+      // working number row
+      numSpan.className = '';
+      numSpan.style.color = 'var(--navy)';
+      numSpan.textContent = r.text;
+    }
+
+    rowEl.appendChild(numSpan);
+    stepsContainer.appendChild(rowEl);
+    animIn(rowEl, delay);
+    delay += DELAY;
+  });
+
+  // ── Result summary ──
+  const summary = document.getElementById('result-summary');
+  summary.classList.remove('show');
+  summary.innerHTML = '';
+
+  const intQuotient = Math.floor(dividend / divisor);
+  const rem = dividend % divisor;
+
+  if (isDecimal) {
+    const decVal = (dividend / divisor).toFixed(decimalPlaces);
+    summary.innerHTML = `
+      <div class="result-pill"><span class="pl">Dividend</span><span class="pv">${dividend}</span></div>
+      <div class="result-pill"><span class="pl">&nbsp;</span><span class="pv">÷</span></div>
+      <div class="result-pill"><span class="pl">Divisor</span><span class="pv">${divisor}</span></div>
+      <div class="result-pill"><span class="pl">&nbsp;</span><span class="pv">=</span></div>
+      <div class="result-pill dp qp"><span class="pl">Decimal Answer</span><span class="pv">${decVal}</span></div>
+      <div class="formula-line">${dividend} ÷ ${divisor} = ${decVal}</div>
+    `;
+  } else {
+    summary.innerHTML = `
+      <div class="result-pill"><span class="pl">Dividend</span><span class="pv">${dividend}</span></div>
+      <div class="result-pill"><span class="pl">&nbsp;</span><span class="pv">÷</span></div>
+      <div class="result-pill"><span class="pl">Divisor</span><span class="pv">${divisor}</span></div>
+      <div class="result-pill"><span class="pl">&nbsp;</span><span class="pv">=</span></div>
+      <div class="result-pill qp"><span class="pl">Quotient</span><span class="pv">${intQuotient}</span></div>
+      <div class="result-pill rp"><span class="pl">Remainder</span><span class="pv">${rem}</span></div>
+      <div class="formula-line">${dividend} = (${divisor} × ${intQuotient}) + ${rem}</div>
+    `;
+  }
+
+  setTimeout(() => summary.classList.add('show'), delay + 200);
+}
+
+// ── Explanation panel ──
+function renderExplanation(steps, divisor, quotientDigits, finalRemainder, decimalPos, isDecimal, dividend) {
+  const list = document.getElementById('explain-list');
+  list.innerHTML = '';
+  let delay = 300;
+  const DELAY = 400;
+
+  steps.forEach((s, i) => {
+    const el = document.createElement('div');
+    el.className = 'step-explain';
+
+    const numEl = document.createElement('div');
+    numEl.className = 'step-num';
+    numEl.textContent = i + 1;
+    el.appendChild(numEl);
+
+    const txt = document.createElement('div');
+    txt.className = 'step-text';
+
+    const isDecStep = isDecimal && i >= decimalPos;
+    const bringNote = s.isFirst
+      ? `Start with the first digit: <strong>${s.digit}</strong>`
+      : `Bring down the next digit <strong>${s.digit}</strong>${isDecStep ? ' (after decimal point)' : ''} → working number is <strong>${s.working}</strong>`;
+
+    txt.innerHTML = `
+      ${bringNote}.
+      How many times does <span class="hl-b">${divisor}</span> go into <strong>${s.working}</strong>?
+      → <span class="hl-p">${s.quotientDigit}</span> time(s).
+      Multiply: <span class="hl-b">${divisor} × ${s.quotientDigit} = ${s.subtract}</span>.
+      Subtract: ${s.working} − ${s.subtract} = <span class="hl-r">${s.remainder}</span>.
+      ${s.remainder === 0 && i === steps.length - 1 ? '✅ No remainder!' : ''}
+    `;
+
+    el.appendChild(txt);
+    list.appendChild(el);
+    animIn(el, delay);
+    delay += DELAY;
+  });
+}
+
+// Enter key support
+document.addEventListener('keydown', e => { if (e.key === 'Enter') calculate(); });
+</script>
+</body>
+</html>
